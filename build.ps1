@@ -266,7 +266,11 @@ function Build-Application {
             "-DCMAKE_BUILD_TYPE=Release",
             "-DCMAKE_EXPORT_COMPILE_COMMANDS=ON",
             "-DNO_MARCH_NATIVE=ON",
-            "-UDNSSD_INCLUDE_DIR"
+            "-DOPENSSL_ROOT_DIR=$prefix",
+            "-UDNSSD_INCLUDE_DIR",
+            "-ULIB_EAY",
+            "-USSL_EAY",
+            "-UOPENSSL_INCLUDE_DIR"
         )
     Invoke-Native `
         -FilePath $cmake `

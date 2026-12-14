@@ -85,6 +85,31 @@ if (-not $msbuild) {
     )
 }
 
+$toolsetArguments = @()
+$msbuildRoot = $msbuild
+while ($msbuildRoot -and (Split-Path -Leaf $msbuildRoot) -ne "MSBuild") {
+    $msbuildRoot = Split-Path -Parent $msbuildRoot
+}
+if ($msbuildRoot) {
+    $installedToolsets = Get-ChildItem `
+        -Path (Join-Path $msbuildRoot "Microsoft\VC\v*\Platforms\$msbuildPlatform\PlatformToolsets\v*") `
+        -Directory `
+        -ErrorAction SilentlyContinue |
+        Select-Object -ExpandProperty Name -Unique
+    # Retargeting is skipped when v143 exists so builds stay identical to CI.
+    if ($installedToolsets -and $installedToolsets -notcontains "v143") {
+        $newestToolset = $installedToolsets |
+            Sort-Object { [int]$_.Substring(1) } -Descending |
+            Select-Object -First 1
+        Write-Host "v143 toolset not found; building Bonjour with $newestToolset."
+        $toolsetArguments = @("/p:PlatformToolset=$newestToolset")
+    }
+}
+
+# Apple's sources are BOM-less UTF-8, which MSVC misreads under non-UTF-8
+# system code pages such as 932.
+$env:CL = "/utf-8 $env:CL".Trim()
+
 $architectureOutDir = Join-Path $ProjectRoot "out\$Architecture"
 $sourceDir = Join-Path $architectureOutDir "bonjour-source"
 if (Test-Path -LiteralPath $sourceDir) {
@@ -111,7 +136,10 @@ if ($LASTEXITCODE -ne 0) {
     throw "Unable to clone mDNSResponder."
 }
 
+# A strict apply fails because the stored patch is LF while Apple's
+# vcxproj files are CRLF.
 & git -C $sourceDir apply `
+    --ignore-whitespace `
     (Join-Path $ProjectRoot "mdnsresponder-patches\2881.patch")
 if ($LASTEXITCODE -ne 0) {
     throw "Unable to apply the mDNSResponder patch."
@@ -119,14 +147,14 @@ if ($LASTEXITCODE -ne 0) {
 
 & $msbuild `
     (Join-Path $sourceDir "mDNSWindows\DLL\dnssd.vcxproj") `
-    /m /t:Build /p:Configuration=Release /p:Platform=$msbuildPlatform
+    /m /t:Build /p:Configuration=Release /p:Platform=$msbuildPlatform @toolsetArguments
 if ($LASTEXITCODE -ne 0) {
     throw "dnssd.dll build failed."
 }
 
 & $msbuild `
     (Join-Path $sourceDir "mDNSWindows\SystemService\mDNSResponder.vcxproj") `
-    /m /t:Build /p:Configuration=Release /p:Platform=$msbuildPlatform
+    /m /t:Build /p:Configuration=Release /p:Platform=$msbuildPlatform @toolsetArguments
 if ($LASTEXITCODE -ne 0) {
     throw "mDNSResponder.exe build failed."
 }
