@@ -38,6 +38,9 @@ jobs:
       DOTNET_CLI_TELEMETRY_OPTOUT: "1"
       DOTNET_NOLOGO: "1"
       DOTNET_SKIP_FIRST_TIME_EXPERIENCE: "1"
+      # Secrets cannot be referenced in step conditions directly; forks
+      # without SignPath credentials publish unsigned builds instead.
+      SIGNPATH_CONFIGURED: ${{ secrets.SIGNPATH_API_TOKEN != '' }}
     permissions:
       actions: read
       contents: read
@@ -110,7 +113,9 @@ jobs:
 
       - name: sign ${{ matrix.architecture }} artifacts
         id: sign-artifacts
-        if: startsWith(github.ref, 'refs/tags/v') || startsWith(github.ref, 'refs/tags/test')
+        if: >-
+          env.SIGNPATH_CONFIGURED == 'true' &&
+          (startsWith(github.ref, 'refs/tags/v') || startsWith(github.ref, 'refs/tags/test'))
         uses: signpath/github-action-submit-signing-request@v2
         with:
           api-token: ${{ secrets.SIGNPATH_API_TOKEN }}
@@ -129,3 +134,50 @@ jobs:
           name: uxplay-windows-${{ matrix.architecture }}-signed
           path: out/${{ matrix.architecture }}/signed/*
           if-no-files-found: error
+
+  release:
+    name: publish GitHub Release
+    needs: build
+    if: startsWith(github.ref, 'refs/tags/v')
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+
+    steps:
+      - name: download build artifacts
+        uses: actions/download-artifact@v5
+        with:
+          pattern: uxplay-windows-*
+          path: artifacts
+
+      - name: select release assets
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p release-assets
+          for arch in x64 arm64; do
+            source="artifacts/uxplay-windows-${arch}-signed"
+            if [ ! -d "$source" ]; then
+              source="artifacts/uxplay-windows-${arch}"
+            fi
+            cp "$source"/* release-assets/
+          done
+          ls -l release-assets
+
+      - name: create release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          TAG: ${{ github.ref_name }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            gh release upload "$TAG" release-assets/* --clobber
+          else
+            gh release create "$TAG" release-assets/* \
+              --verify-tag \
+              --title "uxplay-windows ${TAG#v}" \
+              --generate-notes \
+              --latest
+          fi
