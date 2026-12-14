@@ -52,7 +52,7 @@
 <context>
     <name>MainWindow</name>
     <message>
-        <location filename="../src/mainwindow.cpp" line="+166"/>
+        <location filename="../src/mainwindow.cpp" line="+238"/>
         <source>Initializing...</source>
         <translation>初期化中...</translation>
     </message>
@@ -150,12 +150,12 @@
 （トレイアイコンを右クリック）</translation>
     </message>
     <message>
-        <location line="+128"/>
+        <location line="+138"/>
         <source>AirPlay Video Stream (ALT+ENTER for Fullscreen)</source>
         <translation>AirPlay 映像（Alt+Enter でフルスクリーン）</translation>
     </message>
     <message>
-        <location line="+129"/>
+        <location line="+132"/>
         <source>UxPlay server running</source>
         <translation>UxPlay サーバー実行中</translation>
     </message>

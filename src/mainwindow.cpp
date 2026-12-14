@@ -31,31 +31,103 @@
 #include <QUrl>
 #include <QVBoxLayout>
 #include <QTextStream>
+#include <QSet>
 
-struct RenameData {
+#include <algorithm>
+#include <iterator>
+#include <memory>
+
+namespace {
+struct VideoWindowScan {
     DWORD pid;
-    QString newTitle;
+    QList<HWND> windows;
 };
 
-// Callback method that Windows calls for every opened window
-BOOL CALLBACK EnumWindowsProcRename(HWND hwnd, LPARAM lParam) {
-    RenameData *data = reinterpret_cast<RenameData*>(lParam);
-    DWORD windowPid;
+// GStreamer sinks create plain Win32 windows, so every visible captioned
+// window of this process that Qt did not create is a video window.
+BOOL CALLBACK collectVideoWindows(HWND hwnd, LPARAM lParam) {
+    auto *scan = reinterpret_cast<VideoWindowScan *>(lParam);
+    DWORD windowPid = 0;
     GetWindowThreadProcessId(hwnd, &windowPid);
+    if (windowPid != scan->pid || !IsWindowVisible(hwnd)) {
+        return TRUE;
+    }
 
-    if (windowPid == data->pid) {
-        char windowTitle[512];
-        if (GetWindowTextA(hwnd, windowTitle, sizeof(windowTitle))) {
-            QString title = QString::fromLocal8Bit(windowTitle);
-            
-            if (title.contains("Direct") && title.contains("enderer")) {
-                qInfo("Found renderer window; updating its title.");
-                SetWindowTextW(hwnd, reinterpret_cast<const wchar_t*>(data->newTitle.utf16()));
-                return FALSE;
-            }
-        }
+    wchar_t className[64] = {};
+    GetClassNameW(hwnd, className, int(std::size(className)));
+    if (QString::fromWCharArray(className).startsWith("Qt")) {
+        return TRUE;
+    }
+
+    const LONG style = GetWindowLongW(hwnd, GWL_STYLE);
+    if ((style & WS_CAPTION) == WS_CAPTION) {
+        scan->windows << hwnd;
     }
     return TRUE;
+}
+
+QString nativeWindowTitle(HWND hwnd) {
+    wchar_t title[512] = {};
+    GetWindowTextW(hwnd, title, int(std::size(title)));
+    return QString::fromWCharArray(title);
+}
+
+// The sink sizes its window to the video frame, so a 1080-pixel-tall
+// portrait stream ends up taller than a 1080p monitor's work area.
+void fitToWorkArea(HWND hwnd, bool firstSeen) {
+    if (IsZoomed(hwnd) || IsIconic(hwnd)) {
+        return;
+    }
+
+    RECT window{};
+    RECT client{};
+    MONITORINFO monitor{};
+    monitor.cbSize = sizeof(monitor);
+    if (!GetWindowRect(hwnd, &window) || !GetClientRect(hwnd, &client) ||
+        !GetMonitorInfoW(MonitorFromWindow(hwnd, MONITOR_DEFAULTTONEAREST),
+                         &monitor)) {
+        return;
+    }
+
+    const RECT &work = monitor.rcWork;
+    const int workWidth = work.right - work.left;
+    const int workHeight = work.bottom - work.top;
+    const int windowWidth = window.right - window.left;
+    const int windowHeight = window.bottom - window.top;
+    const bool tooLarge = windowWidth > workWidth || windowHeight > workHeight;
+    const bool outside = window.left < work.left || window.top < work.top ||
+                         window.right > work.right || window.bottom > work.bottom;
+    // After the first placement only oversize windows are corrected, so a
+    // window the user drags partly off-screen stays where they put it.
+    if (!tooLarge && !(firstSeen && outside)) {
+        return;
+    }
+
+    const int clientWidth = client.right - client.left;
+    const int clientHeight = client.bottom - client.top;
+    if (clientWidth <= 0 || clientHeight <= 0) {
+        return;
+    }
+    const int frameWidth = windowWidth - clientWidth;
+    const int frameHeight = windowHeight - clientHeight;
+    const double scale = std::min({
+        1.0,
+        double(workWidth - frameWidth) / clientWidth,
+        double(workHeight - frameHeight) / clientHeight
+    });
+    const int width = int(clientWidth * scale) + frameWidth;
+    const int height = int(clientHeight * scale) + frameHeight;
+
+    // Async because the window belongs to a GStreamer streaming thread that
+    // must not be able to stall the GUI thread.
+    SetWindowPos(hwnd, nullptr,
+                 work.left + (workWidth - width) / 2,
+                 work.top + (workHeight - height) / 2,
+                 width, height,
+                 SWP_NOZORDER | SWP_NOACTIVATE | SWP_ASYNCWINDOWPOS);
+    qInfo("Fitted video window to the monitor work area (%dx%d -> %dx%d).",
+          windowWidth, windowHeight, width, height);
+}
 }
 
 MainWindow::MainWindow(QWidget *parent) : QMainWindow(parent) {
@@ -474,29 +546,42 @@ void MainWindow::onAirplayStarted() {
     qInfo("AirPlay server started.");
 
     // Only explicitly selected Direct3D sinks are known to support Alt+Enter.
-    // Leave automatically selected GStreamer sink windows unchanged.
-    if (!m_rendererCombo ||
-        m_rendererCombo->currentData().toString() == "auto") {
-        return;
-    }
+    // Leave automatically selected GStreamer sink window titles unchanged.
+    const bool renameWindow =
+        m_rendererCombo &&
+        m_rendererCombo->currentData().toString() != "auto";
 
-    // Rename the video window when it pops up.
-    QTimer *monitorTimer = new QTimer(this);
-    connect(monitorTimer, &QTimer::timeout, this, [this, monitorTimer]() {
+    auto *monitorTimer = new QTimer(this);
+    auto seen = std::make_shared<QSet<HWND>>();
+    connect(monitorTimer, &QTimer::timeout, this,
+            [this, monitorTimer, seen, renameWindow]() {
         if (!m_running) {
             monitorTimer->stop();
             monitorTimer->deleteLater();
             return;
         }
 
-        RenameData info;
-        info.pid = GetCurrentProcessId();
-        info.newTitle = tr("AirPlay Video Stream (ALT+ENTER for Fullscreen)");
+        VideoWindowScan scan{GetCurrentProcessId(), {}};
+        EnumWindows(collectVideoWindows, reinterpret_cast<LPARAM>(&scan));
+        for (HWND hwnd : scan.windows) {
+            const bool firstSeen = !seen->contains(hwnd);
+            seen->insert(hwnd);
+            fitToWorkArea(hwnd, firstSeen);
 
-        EnumWindows(EnumWindowsProcRename, reinterpret_cast<LPARAM>(&info));
+            const QString title = nativeWindowTitle(hwnd);
+            if (renameWindow && title.contains("Direct") &&
+                title.contains("enderer")) {
+                qInfo("Found renderer window; updating its title.");
+                const QString newTitle =
+                    tr("AirPlay Video Stream (ALT+ENTER for Fullscreen)");
+                SetWindowTextW(hwnd,
+                               reinterpret_cast<const wchar_t *>(newTitle.utf16()));
+            }
+        }
     });
-    monitorTimer->start(5000);
-
+    // Short enough that an oversized window is corrected almost as soon as
+    // the stream starts.
+    monitorTimer->start(250);
 }
 
 void MainWindow::onAirplayStopped() {
