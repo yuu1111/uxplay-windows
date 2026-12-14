@@ -9,7 +9,6 @@ The x64 and ARM64 builds are fully automated by one GitHub Actions workflow:
 
 Pushing a tag that starts with `v` (for example `v2.1.0.1736`) builds both
 architectures and publishes a GitHub Release with the MSI and portable ZIP for
-each. Builds are signed through SignPath when its secrets are configured and
-published unsigned otherwise.
+each.
 
 For local development, see [DEVELOPERS-GUIDE.md](./DEVELOPERS-GUIDE.md).

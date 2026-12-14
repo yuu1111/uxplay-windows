@@ -38,11 +38,7 @@ jobs:
       DOTNET_CLI_TELEMETRY_OPTOUT: "1"
       DOTNET_NOLOGO: "1"
       DOTNET_SKIP_FIRST_TIME_EXPERIENCE: "1"
-      # Secrets cannot be referenced in step conditions directly; forks
-      # without SignPath credentials publish unsigned builds instead.
-      SIGNPATH_CONFIGURED: ${{ secrets.SIGNPATH_API_TOKEN != '' }}
     permissions:
-      actions: read
       contents: read
 
     steps:
@@ -104,35 +100,10 @@ jobs:
         run: .\build.ps1 package -Architecture ${{ matrix.architecture }}
 
       - name: upload ${{ matrix.architecture }} artifacts
-        id: upload-unsigned-artifacts
         uses: actions/upload-artifact@v7
         with:
           name: uxplay-windows-${{ matrix.architecture }}
           path: out/${{ matrix.architecture }}/artifacts/*
-          if-no-files-found: error
-
-      - name: sign ${{ matrix.architecture }} artifacts
-        id: sign-artifacts
-        if: >-
-          env.SIGNPATH_CONFIGURED == 'true' &&
-          (startsWith(github.ref, 'refs/tags/v') || startsWith(github.ref, 'refs/tags/test'))
-        uses: signpath/github-action-submit-signing-request@v2
-        with:
-          api-token: ${{ secrets.SIGNPATH_API_TOKEN }}
-          organization-id: ${{ secrets.SIGNPATH_ORGANIZATION_ID }}
-          project-slug: ${{ vars.SIGNPATH_PROJECT_SLUG }}
-          signing-policy-slug: ${{ vars.SIGNPATH_SIGNING_POLICY_SLUG }}
-          artifact-configuration-slug: ${{ vars.SIGNPATH_ARTIFACT_CONFIGURATION_SLUG }}
-          github-artifact-id: ${{ steps.upload-unsigned-artifacts.outputs.artifact-id }}
-          wait-for-completion: true
-          output-artifact-directory: out/${{ matrix.architecture }}/signed
-
-      - name: upload signed ${{ matrix.architecture }} artifacts
-        if: steps.sign-artifacts.outcome == 'success'
-        uses: actions/upload-artifact@v7
-        with:
-          name: uxplay-windows-${{ matrix.architecture }}-signed
-          path: out/${{ matrix.architecture }}/signed/*
           if-no-files-found: error
 
   release:
@@ -156,11 +127,7 @@ jobs:
           set -euo pipefail
           mkdir -p release-assets
           for arch in x64 arm64; do
-            source="artifacts/uxplay-windows-${arch}-signed"
-            if [ ! -d "$source" ]; then
-              source="artifacts/uxplay-windows-${arch}"
-            fi
-            cp "$source"/* release-assets/
+            cp "artifacts/uxplay-windows-${arch}"/* release-assets/
           done
           ls -l release-assets
 
