@@ -37,7 +37,7 @@ void AirPlayWorker::run() {
 
         // Se il processo termina, esci dal loop
         if (ret != 0) {
-            emit errorOccurred(QString("Engine exited with code %1").arg(ret));
+            emit errorOccurred(tr("Engine exited with code %1").arg(ret));
             break;
         }
     }

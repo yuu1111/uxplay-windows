@@ -2,6 +2,7 @@
 
 #include <QFile>
 #include <QString>
+#include <QStringList>
 #include <QtLogging>
 #include <atomic>
 #include <thread>
@@ -17,13 +18,17 @@ public:
 
     bool start(const QString &directory = {});
     QString path() const { return m_path; }
-    QString errorString() const { return m_error; }
+    QString errorString() const;
 
 private:
     void restoreStreams();
+    bool fail(const char *message, const QStringList &arguments = {});
     QFile m_file;
     QString m_path;
-    QString m_error;
+    // start() runs before QApplication exists, so the message is stored
+    // untranslated and translated when it is shown.
+    const char *m_error = nullptr;
+    QStringList m_errorArguments;
     int m_stdout = -1;
     int m_stderr = -1;
     bool m_redirected = false;

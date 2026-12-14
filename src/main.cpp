@@ -1,3 +1,4 @@
+#include "i18n.h"
 #include "mainwindow.h"
 #include "sessionlog.h"
 #include <QApplication>
@@ -178,8 +179,13 @@ int main(int argc, char *argv[]) {
     app.setOrganizationName("leapbtw");
     app.setApplicationName("uxplay-windows");
     app.setProperty("sessionLogPath", loggingReady ? sessionLog.path() : QString());
+    i18n::installTranslators();
     if (!loggingReady) {
-        QMessageBox::warning(nullptr, "Logging unavailable", sessionLog.errorString());
+        QMessageBox::warning(
+            nullptr,
+            QCoreApplication::translate("main", "Logging unavailable"),
+            sessionLog.errorString()
+        );
     }
     qputenv("GST_DEBUG_NO_COLOR", "1");
     app.setWindowIcon(QIcon(QApplication::applicationDirPath() + "/resources/icon.ico"));
@@ -245,9 +251,10 @@ int main(int argc, char *argv[]) {
         QMessageBox::critical(
             nullptr,
             "uxplay-windows",
-            QStringLiteral("Unable to create the single-instance lock "
-                           "(Windows error %1).")
-                .arg(mutexError)
+            QCoreApplication::translate(
+                "main",
+                "Unable to create the single-instance lock (Windows error %1)."
+            ).arg(mutexError)
         );
         return 1;
     }
@@ -261,7 +268,10 @@ int main(int argc, char *argv[]) {
             QMessageBox::critical(
                 nullptr,
                 "uxplay-windows",
-                "uxplay-windows is already running but did not respond."
+                QCoreApplication::translate(
+                    "main",
+                    "uxplay-windows is already running but did not respond."
+                )
             );
             return 1;
         }
@@ -275,8 +285,10 @@ int main(int argc, char *argv[]) {
         QMessageBox::critical(
             nullptr,
             "uxplay-windows",
-            "Unable to create the single-instance communication pipe.\n\n" +
-                singleInstanceServer.errorString()
+            QCoreApplication::translate(
+                "main",
+                "Unable to create the single-instance communication pipe.\n\n%1"
+            ).arg(singleInstanceServer.errorString())
         );
         CloseHandle(singleInstanceMutex);
         return 1;
@@ -312,7 +324,11 @@ int main(int argc, char *argv[]) {
     app.setQuitOnLastWindowClosed(false);
 
     if (!QSystemTrayIcon::isSystemTrayAvailable()) {
-        QMessageBox::critical(nullptr, "Error", "System tray not available.");
+        QMessageBox::critical(
+            nullptr,
+            QCoreApplication::translate("main", "Error"),
+            QCoreApplication::translate("main", "System tray not available.")
+        );
 #ifdef _WIN32
         singleInstanceServer.close();
         CloseHandle(singleInstanceMutex);
@@ -353,7 +369,10 @@ int main(int argc, char *argv[]) {
             QMessageBox::critical(
                 nullptr,
                 "uxplay-windows",
-                "Unable to restart uxplay-windows."
+                QCoreApplication::translate(
+                    "main",
+                    "Unable to restart uxplay-windows."
+                )
             );
             return 1;
         }

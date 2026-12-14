@@ -5,7 +5,7 @@ set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(CMAKE_AUTOMOC ON)
 
-find_package(Qt6 COMPONENTS Core Network Widgets REQUIRED)
+find_package(Qt6 COMPONENTS Core Network Widgets LinguistTools REQUIRED)
 
 # build uxplay as a static library
 add_subdirectory(libuxplay)
@@ -17,6 +17,7 @@ add_executable(uxplay-windows WIN32
     src/airplayworker.cpp
     src/sessionlog.cpp
     src/logviewer.cpp
+    src/i18n.cpp
     src/mdns_responder.cpp
     src/resources.rc
 )
@@ -30,4 +31,12 @@ target_link_libraries(uxplay-windows PRIVATE
 
 target_include_directories(uxplay-windows PRIVATE
     ${CMAKE_SOURCE_DIR}/libuxplay
+)
+
+file(GLOB UXPLAY_TS_FILES CONFIGURE_DEPENDS
+    ${CMAKE_SOURCE_DIR}/translations/uxplay-windows_*.ts
+)
+qt_add_translations(uxplay-windows
+    TS_FILES ${UXPLAY_TS_FILES}
+    LUPDATE_OPTIONS -no-obsolete -locations relative
 )

@@ -46,8 +46,8 @@ bool SessionLog::start(const QString &directory) {
             .filePath("uxplay-windows/logs");
     }
     if (!QDir().mkpath(root)) {
-        m_error = "Unable to create the log folder: " + QDir::toNativeSeparators(root);
-        return false;
+        return fail(QT_TRANSLATE_NOOP("SessionLog", "Unable to create the log folder: %1"),
+                    {QDir::toNativeSeparators(root)});
     }
     const QString name = "uxplay-" + QDateTime::currentDateTimeUtc().toString("yyyyMMdd-HHmmss-zzz")
         + "-" + QString::number(GetCurrentProcessId())
@@ -59,20 +59,18 @@ bool SessionLog::start(const QString &directory) {
     HANDLE handle = CreateFileW(reinterpret_cast<LPCWSTR>(m_path.utf16()),
         FILE_APPEND_DATA, FILE_SHARE_READ, nullptr, CREATE_NEW, FILE_ATTRIBUTE_NORMAL, nullptr);
     if (handle == INVALID_HANDLE_VALUE) {
-        m_error = QString("Unable to open the session log (Windows error %1): %2")
-            .arg(GetLastError()).arg(QDir::toNativeSeparators(path()));
-        return false;
+        return fail(QT_TRANSLATE_NOOP("SessionLog", "Unable to open the session log (Windows error %1): %2"),
+                    {QString::number(GetLastError()), QDir::toNativeSeparators(path())});
     }
     const int descriptor = _open_osfhandle(reinterpret_cast<intptr_t>(handle), _O_WRONLY | _O_BINARY);
     if (descriptor < 0) {
         CloseHandle(handle);
-        m_error = "Unable to create the session log descriptor.";
-        return false;
+        return fail(QT_TRANSLATE_NOOP("SessionLog", "Unable to create the session log descriptor."));
     }
     if (!m_file.open(descriptor, QIODevice::WriteOnly, QFileDevice::AutoCloseHandle)) {
         _close(descriptor);
-        m_error = "Unable to use the session log: " + m_file.errorString();
-        return false;
+        return fail(QT_TRANSLATE_NOOP("SessionLog", "Unable to use the session log: %1"),
+                    {m_file.errorString()});
     }
 
     fflush(stdout);
@@ -87,10 +85,9 @@ bool SessionLog::start(const QString &directory) {
     if (_fileno(stdout) < 0 || _fileno(stderr) < 0
         || _dup2(m_file.handle(), _fileno(stdout)) != 0
         || _dup2(m_file.handle(), _fileno(stderr)) != 0) {
-        m_error = "Unable to redirect the application output to the session log.";
         restoreStreams();
         m_file.close();
-        return false;
+        return fail(QT_TRANSLATE_NOOP("SessionLog", "Unable to redirect the application output to the session log."));
     }
     _setmode(_fileno(stdout), _O_BINARY);
     _setmode(_fileno(stderr), _O_BINARY);
@@ -138,6 +135,19 @@ bool SessionLog::start(const QString &directory) {
             && QFile::remove(log.absoluteFilePath())) --remaining;
     }
     return true;
+}
+
+bool SessionLog::fail(const char *message, const QStringList &arguments) {
+    m_error = message;
+    m_errorArguments = arguments;
+    return false;
+}
+
+QString SessionLog::errorString() const {
+    if (!m_error) return {};
+    QString text = QCoreApplication::translate("SessionLog", m_error);
+    for (const QString &argument : m_errorArguments) text = text.arg(argument);
+    return text;
 }
 
 void SessionLog::restoreStreams() {

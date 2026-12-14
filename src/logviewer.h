@@ -8,6 +8,8 @@ class QLabel;
 class QPlainTextEdit;
 
 class LogViewer : public QDialog {
+    Q_OBJECT
+
 public:
     explicit LogViewer(const QString &path, QWidget *parent = nullptr);
 

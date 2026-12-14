@@ -1,5 +1,6 @@
 #include "mainwindow.h"
 #include "airplayworker.h"
+#include "i18n.h"
 #include "logviewer.h"
 #include "mdns_responder.hpp"
 #include <windows.h>
@@ -25,6 +26,7 @@
 #include <QStyle>
 #include <QSystemTrayIcon>
 #include <QComboBox>
+#include <QHBoxLayout>
 #include <QTimer>
 #include <QUrl>
 #include <QVBoxLayout>
@@ -157,31 +159,29 @@ QStringList MainWindow::getArgumentsFromFile() {
 void MainWindow::setupUI() {
     setWindowTitle("uxplay-windows");
     setWindowIcon(QApplication::windowIcon());
-    setFixedSize(320, 310);
-
     auto *central = new QWidget(this);
     setCentralWidget(central);
     auto *layout = new QVBoxLayout(central);
 
-    m_statusLabel = new QLabel("Initializing...", this);
+    m_statusLabel = new QLabel(tr("Initializing..."), this);
     m_statusLabel->setAlignment(Qt::AlignCenter);
     layout->addWidget(m_statusLabel);
 
     // Bluetooth Discovery Checkbox
-    m_bleCheckbox = new QCheckBox("Enable Bluetooth Discovery", this);
+    m_bleCheckbox = new QCheckBox(tr("Enable Bluetooth Discovery"), this);
     QSettings settings;
     m_bleCheckbox->setChecked(settings.value("ble_enabled", true).toBool());
     connect(m_bleCheckbox, &QCheckBox::toggled, this, &MainWindow::toggleBle);
     layout->addWidget(m_bleCheckbox);
 
-    m_autostartCheckbox = new QCheckBox("Open uxplay-windows at login", this);
+    m_autostartCheckbox = new QCheckBox(tr("Open uxplay-windows at login"), this);
     m_autostartCheckbox->setChecked(isAutostartEnabled());
     connect(m_autostartCheckbox, &QCheckBox::toggled,
             this, &MainWindow::toggleAutostart);
     layout->addWidget(m_autostartCheckbox);
 
     // Force Fullscreen Checkbox
-    m_fullscreenCheckbox = new QCheckBox("Force Fullscreen (must select renderer)", this);
+    m_fullscreenCheckbox = new QCheckBox(tr("Force Fullscreen (must select renderer)"), this);
     m_fullscreenCheckbox->setChecked(
         settings.value("force_fs_enabled", false).toBool()
     );
@@ -191,10 +191,10 @@ void MainWindow::setupUI() {
 
     // Renderer dropdown
     m_rendererCombo = new QComboBox(this);
-    m_rendererCombo->addItem("Video Renderer (Auto)", "auto");
+    m_rendererCombo->addItem(tr("Video Renderer (Auto)"), "auto");
     m_rendererCombo->addItem("D3D11", "d3d11");
     m_rendererCombo->addItem("D3D12", "d3d12");
-    m_rendererCombo->addItem("Audio Only", "audio-only");
+    m_rendererCombo->addItem(tr("Audio Only"), "audio-only");
 
     {
         QString saved = settings.value("renderer_mode", "auto").toString();
@@ -208,32 +208,56 @@ void MainWindow::setupUI() {
 
     layout->addWidget(m_rendererCombo);
 
+    auto *languageRow = new QHBoxLayout;
+    auto *languageLabel = new QLabel(tr("Language"), this);
+    m_languageCombo = new QComboBox(this);
+    languageLabel->setBuddy(m_languageCombo);
+    m_languageCombo->addItem(tr("System default"), QString());
+    for (const QString &code : i18n::availableLanguages()) {
+        m_languageCombo->addItem(i18n::displayName(code), code);
+    }
+    {
+        int idx = m_languageCombo->findData(
+            settings.value(i18n::LanguageSettingKey).toString());
+        m_languageCombo->setCurrentIndex(idx >= 0 ? idx : 0);
+    }
+    connect(m_languageCombo,
+            QOverload<int>::of(&QComboBox::currentIndexChanged),
+            this, &MainWindow::onLanguageChanged);
+    languageRow->addWidget(languageLabel);
+    languageRow->addWidget(m_languageCombo, 1);
+    layout->addLayout(languageRow);
 
-    m_settingsBtn = new QPushButton("Edit UxPlay Arguments (Advanced)", this);
+
+    m_settingsBtn = new QPushButton(tr("Edit UxPlay Arguments (Advanced)"), this);
     connect(m_settingsBtn, &QPushButton::clicked, this, &MainWindow::openSettingsFile);
     layout->addWidget(m_settingsBtn);
 
-    m_listargsBtn = new QPushButton("List UxPlay arguments", this);
+    m_listargsBtn = new QPushButton(tr("List UxPlay arguments"), this);
     connect(m_listargsBtn, &QPushButton::clicked, this, &MainWindow::openListArgsFile);
     layout->addWidget(m_listargsBtn);
 
-    auto *logButton = new QPushButton("Open current log", this);
+    auto *logButton = new QPushButton(tr("Open current log"), this);
     connect(logButton, &QPushButton::clicked, this, &MainWindow::openCurrentLog);
     layout->addWidget(logButton);
 
-    m_licenseBtn = new QPushButton("License Information", this);
+    m_licenseBtn = new QPushButton(tr("License Information"), this);
     connect(m_licenseBtn, &QPushButton::clicked, this, &MainWindow::showLicense);
     layout->addWidget(m_licenseBtn);
 
     layout->addStretch();
     updateStatus();
+
+    // Translated labels are wider than the English layout the original fixed
+    // size was tuned for.
+    setFixedSize(sizeHint().expandedTo(QSize(320, 310)));
 }
 
 void MainWindow::openSettingsFile() {
     QString filePath = activeArgumentsPath();
     QDesktopServices::openUrl(QUrl::fromLocalFile(filePath));
     
-    m_tray->showMessage("Settings", "Restart the app to apply new arguments.", 
+    m_tray->showMessage(tr("Settings"), tr("Restart the app to apply new arguments."),
                         QSystemTrayIcon::Information, 3000);
 }
 
@@ -246,7 +270,7 @@ void MainWindow::openListArgsFile() {
 void MainWindow::openCurrentLog() {
     const QString path = qApp->property("sessionLogPath").toString();
     if (path.isEmpty()) {
-        QMessageBox::warning(this, "Logging unavailable", "No session log is available.");
+        QMessageBox::warning(this, tr("Logging unavailable"), tr("No session log is available."));
         return;
     }
     if (!m_logViewer) {
@@ -270,9 +294,9 @@ void MainWindow::setupTray() {
     m_tray->setToolTip("uxplay-windows");
 
     m_trayMenu = new QMenu(this);
-    m_trayMenu->addAction("Open current log", this, &MainWindow::openCurrentLog);
-    m_trayMenu->addAction("Quit", this, &MainWindow::quit);
-    m_trayMenu->addAction("Restart", this, &MainWindow::restartApplication);
+    m_trayMenu->addAction(tr("Open current log"), this, &MainWindow::openCurrentLog);
+    m_trayMenu->addAction(tr("Quit"), this, &MainWindow::quit);
+    m_trayMenu->addAction(tr("Restart"), this, &MainWindow::restartApplication);
 
     m_tray->setContextMenu(m_trayMenu);
     
@@ -295,8 +319,7 @@ void MainWindow::toggleBle(bool checked) {
 
     settings.setValue("ble_enabled", checked);
     
-    m_tray->showMessage("uxplay-windows", "Please restart the uxplay-windows to apply changes.\n(Right-click the Tray Icon)", 
-                        QSystemTrayIcon::Information, 3000);
+    notifyRestartRequired();
 }
 
 void MainWindow::toggleForceFullscreen(bool checked) {
@@ -306,8 +329,7 @@ void MainWindow::toggleForceFullscreen(bool checked) {
     }
 
     settings.setValue("force_fs_enabled", checked);
-    m_tray->showMessage("uxplay-windows", "Please restart the uxplay-windows to apply changes.\n(Right-click the Tray Icon)", 
-                        QSystemTrayIcon::Information, 3000);
+    notifyRestartRequired();
 }
 
 void MainWindow::onRendererChanged(int /*index*/) {
@@ -320,8 +342,31 @@ void MainWindow::onRendererChanged(int /*index*/) {
     if (saved == mode) return;
 
     settings.setValue("renderer_mode", mode);
-    m_tray->showMessage("uxplay-windows", "Please restart the uxplay-windows to apply changes.\n(Right-click the Tray Icon)", 
-                        QSystemTrayIcon::Information, 3000);
+    notifyRestartRequired();
+}
+
+void MainWindow::onLanguageChanged(int /*index*/) {
+    if (!m_languageCombo) return;
+
+    const QString code = m_languageCombo->currentData().toString();
+    QSettings settings;
+    if (settings.value(i18n::LanguageSettingKey).toString() == code) return;
+
+    if (code.isEmpty()) {
+        settings.remove(i18n::LanguageSettingKey);
+    } else {
+        settings.setValue(i18n::LanguageSettingKey, code);
+    }
+    notifyRestartRequired();
+}
+
+void MainWindow::notifyRestartRequired() {
+    m_tray->showMessage(
+        "uxplay-windows",
+        tr("Please restart the uxplay-windows to apply changes.\n(Right-click the Tray Icon)"),
+        QSystemTrayIcon::Information,
+        3000
+    );
 }
 
 void MainWindow::applyRendererAndFullscreenArgs(QStringList &args) {
@@ -446,7 +491,7 @@ void MainWindow::onAirplayStarted() {
 
         RenameData info;
         info.pid = GetCurrentProcessId();
-        info.newTitle = "AirPlay Video Stream (ALT+ENTER for Fullscreen)"; 
+        info.newTitle = tr("AirPlay Video Stream (ALT+ENTER for Fullscreen)");
 
         EnumWindows(EnumWindowsProcRename, reinterpret_cast<LPARAM>(&info));
     });
@@ -575,7 +620,7 @@ void MainWindow::closeEvent(QCloseEvent *event) {
 }
 
 void MainWindow::updateStatus() {
-    QString status = m_running ? "UxPlay server running" : "UxPlay server stopped";
+    QString status = m_running ? tr("UxPlay server running") : tr("UxPlay server stopped");
     m_statusLabel->setText(status);
     m_autostartCheckbox->setChecked(isAutostartEnabled());
 }
@@ -605,10 +650,10 @@ bool MainWindow::ensureBonjourServiceInstalled() {
 
     int choice = QMessageBox::question(
         this,
-        "Bonjour Service Not Installed",
-        "Bonjour Service is not installed. Installing it is recommended for "
-        "reliable AirPlay device discovery (mDNS).\n\n"
-        "Do you want to install it now?",
+        tr("Bonjour Service Not Installed"),
+        tr("Bonjour Service is not installed. Installing it is recommended for "
+           "reliable AirPlay device discovery (mDNS).\n\n"
+           "Do you want to install it now?"),
         QMessageBox::Yes | QMessageBox::No,
         QMessageBox::Yes
     );
@@ -616,21 +661,21 @@ bool MainWindow::ensureBonjourServiceInstalled() {
     if (choice != QMessageBox::Yes) {
         QMessageBox::warning(
             this,
-            "Continuing Without Bonjour",
-            "You can continue without Bonjour, but the following conditions "
-            "must be met:\n\n"
-            "1. Both devices must be connected to the same local network.\n"
-            "2. Bluetooth must be enabled on both devices.\n"
-            "3. Bluetooth Discovery must remain enabled in uxplay-windows.\n\n"
-            "Without Bonjour, your devices may still be unable to find each other."
+            tr("Continuing Without Bonjour"),
+            tr("You can continue without Bonjour, but the following conditions "
+               "must be met:\n\n"
+               "1. Both devices must be connected to the same local network.\n"
+               "2. Bluetooth must be enabled on both devices.\n"
+               "3. Bluetooth Discovery must remain enabled in uxplay-windows.\n\n"
+               "Without Bonjour, your devices may still be unable to find each other.")
         );
         return true;
     }
 
     QMessageBox::information(
         this,
-        "Installing Bonjour Service",
-        "Starting installation of 'Bonjour Service'. Follow any UAC prompt."
+        tr("Installing Bonjour Service"),
+        tr("Starting installation of 'Bonjour Service'. Follow any UAC prompt.")
     );
 
     int rc = mdns::MdnsResponder::install();
@@ -639,8 +684,8 @@ bool MainWindow::ensureBonjourServiceInstalled() {
     if (rc == 0 && isWindowsServicePresent(serviceName)) {
         QMessageBox::information(
             this,
-            "Installation Complete",
-            "Bonjour Service installed successfully.\nThe application will restart."
+            tr("Installation Complete"),
+            tr("Bonjour Service installed successfully.\nThe application will restart.")
         );
         restartApplication();
         return false; // do not start server in this instance
@@ -648,9 +693,9 @@ bool MainWindow::ensureBonjourServiceInstalled() {
 
     QMessageBox::critical(
         this,
-        "Installation Failed",
-        "Failed to install 'Bonjour Service'.\n\n"
-        "The application will now exit."
+        tr("Installation Failed"),
+        tr("Failed to install 'Bonjour Service'.\n\n"
+           "The application will now exit.")
     );
     return false;
 }

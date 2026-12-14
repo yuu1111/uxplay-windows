@@ -54,6 +54,14 @@ $stageDir = Join-Path $projectRoot "release"
 $bonjourSdk = Join-Path $projectRoot "Bonjour SDK"
 $featuresFile = Join-Path $projectRoot "packaging\gstreamer-features.txt"
 $wixCacheDir = Join-Path $projectRoot ".wix"
+$translatedLanguages = @(
+    Get-ChildItem `
+        -LiteralPath (Join-Path $projectRoot "translations") `
+        -Filter "uxplay-windows_*.ts" `
+        -File `
+        -ErrorAction SilentlyContinue |
+        ForEach-Object { $_.BaseName.Substring("uxplay-windows_".Length) }
+)
 
 function Invoke-Native {
     param(
@@ -96,6 +104,7 @@ function Assert-BuildTools {
         (Join-Path $runtimeBin "python.exe"),
         (Join-Path $runtimeBin "objdump.exe"),
         (Join-Path $runtimeBin "windeployqt.exe"),
+        (Join-Path $runtimeBin "lrelease.exe"),
         (Join-Path $runtimeBin "gst-inspect-1.0.exe")
     )
     $missing = $required | Where-Object { -not (Test-Path -LiteralPath $_) }
@@ -422,15 +431,20 @@ function Stage-Runtime {
         -Force
 
     $windeployqt = Join-Path $runtimeBin "windeployqt.exe"
+    $translationArguments = if ($translatedLanguages) {
+        @("--translations", ($translatedLanguages -join ","))
+    } else {
+        @("--no-translations")
+    }
     Invoke-Native `
         -FilePath $windeployqt `
-        -Arguments @(
-            "--release",
-            "--no-translations",
+        -Arguments (@(
+            "--release"
+        ) + $translationArguments + @(
             "--no-compiler-runtime",
             "--dir", $stageDir,
             (Join-Path $stageDir "uxplay-windows.exe")
-        )
+        ))
 
     $gstPluginDir = Join-Path $prefix "lib\gstreamer-1.0"
     $registry = Join-Path $outDir "gstreamer-build-registry.bin"

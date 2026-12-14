@@ -59,6 +59,28 @@ For a faster developer package without WiX:
 .\build.ps1 package -Architecture x64 -SkipInstaller
 ```
 
+## Translations
+
+The UI follows the Windows display language. Users can override it from the
+Language selector in the main window; the choice applies after a restart.
+
+Translations live in `translations/uxplay-windows_<language>.ts` and are
+compiled into the executable during the build. Qt's own dialog strings are
+bundled from `qt6-translations` for the same languages.
+
+Refreshing the `.ts` files after changing UI strings needs `lupdate`, which
+depends on Qt Quick. Install it once; regular builds only use `lrelease`:
+
+```powershell
+C:\msys64\usr\bin\pacman.exe -S --needed mingw-w64-ucrt-x86_64-qt6-declarative
+.\build.ps1 build -Architecture x64
+C:\msys64\ucrt64\bin\cmake.exe --build out\x64\build --target update_translations
+```
+
+Then fill in the new entries with Qt Linguist or a text editor. To add a
+language, copy an existing `.ts` file to the new language code, set its
+`language` attribute, clear the translations, and run `update_translations`.
+
 ## Output layout
 
 ```text
